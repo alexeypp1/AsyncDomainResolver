@@ -23,10 +23,11 @@
 ## Установка
 
 ### Вручную
-
+```
 git clone https://github.com/alexeypp1/AsyncDomainResolver.git
 cd lib
 cp AsyncDomainResolver.pm /etc/perl
+```
 
 ## Использование
 
