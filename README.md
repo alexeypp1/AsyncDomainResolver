@@ -10,7 +10,7 @@
 - 🚀 Асинхронное DNS-разрешение для высокой производительности
 - 🌐 Поддержка кириллических доменов (автоматическое преобразование в Punycode)
 - ⚙️ Настраиваемый размер очереди и количество попыток
-- 📊 Обработка CNAME записей
+- 📊 Сбор owner'ов CNAME-записей (домены, у которых есть CNAME)
 - 🐛 Режим отладки
 
 ## Требования
@@ -25,8 +25,23 @@
 ### Вручную
 ```
 git clone https://github.com/alexeypp1/AsyncDomainResolver.git
-cd lib
+cd AsyncDomainResolver/lib
 cp AsyncDomainResolver.pm /etc/perl
+```
+Примечание: /etc/perl — системный каталог модулей на Debian/Ubuntu и обычно входит в @INC.
+На других системах путь может отличаться — проверьте perl -V (строка @INC).
+
+## Методы
+
+### `resolve_domains($domains_hashref)`
+
+Резолвит домены. Возвращает хэш-реф:
+
+```perl
+{
+    ips           => ['1.2.3.4', ...],
+    cname_domains => ['www.example.com', ...],
+}
 ```
 
 ## Использование
@@ -34,7 +49,6 @@ cp AsyncDomainResolver.pm /etc/perl
 ### Базовый пример
 
 ```perl
-
 #!/usr/bin/perl
 
 use strict;
@@ -43,9 +57,9 @@ use warnings;
 use AsyncDomainResolver;
 
 my $resolver = AsyncDomainResolver->new(
-    queue_size => 100,
-    retries    => 2,
-    debug      => 0
+    queue_size => 100,    # Размер очереди DNS-запросов
+    retries    => 2,      # Количество повторных попыток
+    debug      => 0,      # Режим отладки (0/1)
 );
 
 my $domains = {
@@ -57,29 +71,22 @@ my $domains = {
 
 print "Starting DNS resolution...\n";
 
-my $result = $resolver->resolve_domains($domains);
+my $result = $resolver->resolve_domains($domains) || {};
+my $ips    = $result->{ips}           || [];
+my $cnames = $result->{cname_domains} || [];
 
-print "\nResults:\n";
-print "--------------------------------\n";
-print "IP addresses found: " . scalar(@{$result->{ips}}) . "\n";
-print "CNAME domains found: " . scalar(@{$result->{cname_domains}}) . "\n";
+print "IP addresses found: "  . @$ips    . "\n";
+print "CNAME domains found: " . @$cnames . "\n";
 
-if ( @{ $result->{ips} } ) {
+if (@$ips) {
     print "\nFirst 10 IPs:\n";
-    foreach my $ip (@{$result->{ips}}[0..9]) {
-        print "  $ip\n" if $ip;
-    };
+    my $n = @$ips < 10 ? $#$ips : 9;
+    print "  $_\n" for @$ips[0..$n];
 }
 
-if ( @{ $result->{cname_domains} } ) {
-    print "\nFirst 10 IPs:\n";
-    foreach my $cname_domain (@{$result->{cname_domains}}[0..9]) {
-        print "  $cname_domain\n" if $cname_domain;
-    };
+if (@$cnames) {
+    print "\nFirst 10 CNAME domains:\n";
+    my $n = @$cnames < 10 ? $#$cnames : 9;
+    print "  $_\n" for @$cnames[0..$n];
 }
-
-$resolver->clear_results();
-print "\nCleared results.\n\n";
-
 ```
-

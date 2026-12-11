@@ -4,7 +4,6 @@ use strict;
 use warnings;
 use v5.10;
 use Net::DNS::Async;
-use feature 'say';
 use utf8;
 use URI::UTF8::Punycode;
 
@@ -19,7 +18,7 @@ AsyncDomainResolver - Класс для асинхронного резолви�
 
 =head1 VERSION
 
-Version 1.0.0
+Version 1.0.1
 
 =cut
 
@@ -86,9 +85,8 @@ sub new {
     $self->{debug}      = $args{debug}      // DEFAULT_DEBUG;
 
     # Внутренние переменные
-    $self->{all_ip}         = [];
-    $self->{cname_domains}  = {};
     $self->{async_resolver} = undef;
+    $self->{result} = { ips => [], cname_domains => [] };
 
     return $self;
 }
@@ -105,15 +103,18 @@ sub new {
     $domains_hashref - ссылка на хеш доменов
 
 Возвращает:
-    ссылку на хеш IP-адресов и CNAME имен доменов
+    хэш-реф с ключами:
+        ips           - arrayref IP-адресов
+        cname_domains - arrayref owner'ов CNAME-записей
 
 =cut
 
 sub resolve_domains {
     my ($self, $domains_hashref) = @_;
 
+    $self->{result} = { ips => [], cname_domains => [] };
 
-    # Сбрасываем предыдущие результаты
+    # Сбрасываем предыдущие результаты в начале каждого вызова
     @ips = ();
     @cname_domains = ();
 
@@ -126,7 +127,7 @@ sub resolve_domains {
     # Если нет доменов для резолвинга, возвращаем пустой хеш
     unless (@processed_domains) {
         $self->_debug("Нет доменов для резолвинга") if $self->{debug};
-        return {};
+        return $self->{result};
     }
 
     # Инициализируем асинхронный резолвер
@@ -139,11 +140,9 @@ sub resolve_domains {
     foreach my $domain (@processed_domains) {
         $self->_debug("Добавляем домен для резолвинга: $domain") if $self->{debug};
 
-        my @query= ();
-        $query[0] = $domain;
-        $query[1] = 'A';
+        my $cb = sub { $self->_resolv_callback(@_) };
 
-        $self->{async_resolver}->add(\&_resolv_callback, @query);
+        $self->{async_resolver}->add($cb, $domain, 'A');
     }
 
     # ждем успешного или по таймауту завершения всех запросов
@@ -164,19 +163,17 @@ sub resolve_domains {
 
 sub _resolv_callback {
 
-    my $response = shift;
-    my $domain;
-    my $ips = "";
+    my ($self, $response) = @_;
 
-    my $ip;
+    return unless $response;
 
+    my @answers = $response->answer;
+    unless (@answers) {
+        $self->_debug("Пустой ответ") if $self->{debug};
+        return;
+    }
 
-    my $cname = 0;
-    my $cname_cnt = 0;
-    my $current_domain;
-
-
-    foreach my $resp ($response->answer) {
+    foreach my $resp (@answers) {
 
         if (
             $resp->type
@@ -208,8 +205,11 @@ sub _resolv_callback {
 
 sub clear_results {
     my ($self) = @_;
+
     @ips = ();
     @cname_domains = ();
+    $self->{result} = { ips => [], cname_domains => [] };
+
     $self->_debug("Результаты очищены") if $self->{debug};
 }
 
@@ -227,7 +227,11 @@ sub _process_domains {
 
     my @processed;
 
-    foreach my $domain (@domains) {
+    foreach my $d (@domains) {
+
+        # через $d чтобы массив не модифицировался, полезно при отладке
+        my $domain = $d;
+
         # Удаляем * в начале, если есть
         $domain =~ s/^\*\.?//;
 
@@ -256,7 +260,20 @@ sub _convert_to_punycode {
     my @punycode_parts;
 
     foreach my $domain_part (@split_arr) {
-        my $punycode_part = puny_enc($domain_part);
+
+        next unless length $domain_part;
+
+        my $punycode_part;
+
+        eval {
+            $punycode_part = puny_enc($domain_part);
+        };
+
+        if (!defined $punycode_part) {
+            $self->_debug("puny_enc не смог '$domain_part': $@") if $self->{debug};
+            return undef;
+        }
+
         push @punycode_parts, $punycode_part;
     }
 
@@ -271,7 +288,7 @@ sub _convert_to_punycode {
 
 sub _debug {
     my ($self, $message) = @_;
-    print "[DEBUG] $message" if $self->{debug};
+    print "[DEBUG] $message\n" if $self->{debug};
 }
 
 =head1 AUTHOR
@@ -280,7 +297,7 @@ Aleksei Popov - git@aipopov.ru
 
 =head1 LICENSE
 
-Perl Artistic License
+MIT License
 
 =cut
 

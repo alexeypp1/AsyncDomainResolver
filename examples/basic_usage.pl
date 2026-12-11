@@ -8,7 +8,7 @@ use AsyncDomainResolver;
 my $resolver = AsyncDomainResolver->new(
     queue_size => 100,
     retries    => 2,
-    debug      => 0
+    debug      => 0,  # 0/1
 );
 
 my $domains = {
@@ -29,16 +29,20 @@ print "CNAME domains found: " . scalar(@{$result->{cname_domains}}) . "\n";
 
 if ( @{ $result->{ips} } ) {
     print "\nFirst 10 IPs:\n";
-    foreach my $ip (@{$result->{ips}}[0..9]) {
+
+    my $n = @{$result->{ips}} < 10 ? $#{$result->{ips}} : 9;
+    foreach my $ip ( @{$result->{ips}}[0..$n] ) {
         print "  $ip\n" if $ip;
-    };
+    }
 }
 
 if ( @{ $result->{cname_domains} } ) {
-    print "\nFirst 10 IPs:\n";
-    foreach my $cname_domain (@{$result->{cname_domains}}[0..9]) {
+    print "\nFirst 10 domains:\n";
+
+    my $n = @{$result->{cname_domains}} < 10 ? $#{$result->{cname_domains}} : 9;
+    foreach my $cname_domain ( @{$result->{cname_domains}}[0..$n] ) {
         print "  $cname_domain\n" if $cname_domain;
-    };
+    }
 }
 
 $resolver->clear_results();
